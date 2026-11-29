@@ -27,24 +27,29 @@ module hit
 (
     input logic clk, en, rst, stood,
     input logic [7:0] card,
-    output logic total,   
+    output logic [4:0] total,   
     output logic over
 
 );
 
     logic [4:0] counter; 
     logic over_temp; 
+    logic [4:0] next_total;
+
+    assign next_total = counter + card[4:0];
 
     always_ff @(posedge clk, posedge rst) begin
-        if (rst == 1)
+        if (rst == 1) begin
             counter <= 0; 
-        else
-            if (counter > 5'd21)
-                over_temp = 1; 
-            else if (!stood)
-                counter <= counter + card; 
-     end               
-        
+            over_temp <= 0;
+        end
+        else if (en && !stood && !over_temp) begin
+            counter <= next_total;
+            if (next_total > 21)
+                over_temp <= 1;
+        end               
+    end
+    
     assign total = counter; 
     assign over = over_temp; 
 
