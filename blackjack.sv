@@ -1,8 +1,3 @@
-
-
-
-
-
 module card_picker (
 
   input logic clk, rst,
@@ -30,12 +25,12 @@ endmodule
 
 module hit 
 (
-    input logic en, rst, 
+    input logic clk, en, rst, stood,
     input logic [7:0] card,
     output logic total,   
     output logic over
 
-)
+);
 
     logic [4:0] counter; 
     logic over_temp; 
@@ -46,12 +41,27 @@ module hit
         else
             if (counter > 5'd21)
                 over_temp = 1; 
-            else 
+            else if (!stood)
                 counter <= counter + card; 
      end               
         
     assign total = counter; 
     assign over = over_temp; 
+
+endmodule
+
+module stand (
+  input logic clk, rst,
+  input logic en,
+  output logic stood
+);
+
+    always_ff @(posedge clk, posedge rst) begin
+        if (rst)
+            stood <= 1'b0;
+        else if (en)
+            stood <= 1'b1;
+    end
 
 endmodule
 
