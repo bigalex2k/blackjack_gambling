@@ -87,7 +87,7 @@ module top (
   
   stand s1 (
     .clk(clk), 
-    .rst(reset), 
+    .rst(reset | (keyout == 19)),           // clear stood so hitting works next round
     .en(keyout == 0), 
     .stood(stood)
   );
@@ -115,7 +115,7 @@ module card_picker (
       counter <= 0; 
     end 
     else
-      if (counter == 8'd52) 
+      if (counter == 8'd51) 
         counter <= 0; 
       else 
         counter <= counter + 1; 
@@ -137,6 +137,11 @@ module hit
     logic [7:0] counter; 
     logic over_temp; 
     logic [7:0] next_total;
+
+    logic [7:0] rank, value;
+    
+    assign rank = (card / 4) + 1;
+    assign value = (rank > 10) ? 8'd10 : rank;            // face card value = 10
 
     assign next_total = counter + (card / 4) + 1;
 
@@ -214,7 +219,7 @@ module bcd_converter(
   always_comb begin 
     if (in > 29) begin
       out = in + 18; 
-    end if (in > 19) begin 
+    end else if (in > 19) begin 
       out = in + 12; 
     end else if (in > 9) begin
       out = in + 6; 
