@@ -21,11 +21,13 @@ module top (
 );
 
   // Your code goes here...
-  logic [7:0] total_player, total_dealer; 
+  logic [4:0] total_player, total_dealer; 
   logic clk_dealer; 
   logic hit_pulse, stand_pulse, new_pulse;        // one cycle button pulses
   logic stood, over_player, over_dealer; 
-  logic [7:0] card_player, card_dealer; 
+  logic [3:0] card_player, card_dealer; 
+  assign over_player = total_player > 21;     
+  assign over_dealer = total_dealer > 21; 
   
   clock_psc c1 (
     .clk(hz100),
@@ -46,35 +48,31 @@ module top (
   card_picker picker1 (
     .clk(hz100), 
     .rst(reset), 
-    .card(card_player)
+    .card_value(card_player)
   ); 
   
   card_picker picker2 (
     .clk(clk_dealer), 
     .rst(reset), 
-    .card(card_dealer)
+    .card_value(card_dealer)
   ); 
   
-  hit h1(
+  hand h1(
     .clk(hz100), 
-    .en(hit_pulse), 
-    .rst(reset | new_pulse), 
-    .stood(stood), 
+    .add(hit_pulse & ~stood & ~over_player),
+    .clear(reset | new_pulse), 
     .card(card_player), 
-    .total(total_player), 
-    .over(over_player)
+    .total(total_player)
   );
   
-  hit h2(
+  hand h2(
     .clk(hz100), 
-    .en(hit_pulse),          
-    .rst(reset | new_pulse),  
-    .stood(1'b0), 
+    .add(hit_pulse & ~over_dealer),
+    .clear(reset | new_pulse), 
     .card(card_dealer), 
-    .total(total_dealer), 
-    .over(over_dealer)
+    .total(total_dealer)
   );
-  
+
   total_display d1( 
     .in(total_player), 
     .out({ss7, ss6})
@@ -126,61 +124,42 @@ endmodule
 module card_picker (
 
   input logic clk, rst,
-  output logic [7:0] card
+  output logic [3:0] card_value
 
 ); 
 
-  logic [7:0] counter; 
+  logic [5:0] counter; 
+  logic [3:0] rank;
   
   always_ff @(posedge clk, posedge rst) begin
     if (rst == 1) begin 
       counter <= 0; 
     end 
     else
-      if (counter == 8'd51) 
+      if (counter == 6'd51) 
         counter <= 0; 
       else 
         counter <= counter + 1; 
   end               
     
-  assign card = counter; 
+  assign rank = counter[5:2] + 4'd1;
+  assign card_value = (rank > 10) ? 4'd10 : rank;            // face card value = 10
   
 endmodule
 
-module hit 
-(
-    input logic clk, en, rst, stood,
-    input logic [7:0] card,
-    output logic [7:0] total,   
-    output logic over
-
+// stores total, modified by clear and add
+module hand (
+  input  logic clk, clear, add,
+  input  logic [3:0] card,
+  output logic [4:0] total
 );
 
-    logic [7:0] counter; 
-    logic over_temp; 
-    logic [7:0] next_total;
-
-    logic [7:0] rank, value;
-    
-    assign rank = (card / 4) + 1;
-    assign value = (rank > 10) ? 8'd10 : rank;            // face card value = 10
-
-    assign next_total = counter + value;
-
-    always_ff @(posedge clk, posedge rst) begin
-        if (rst == 1) begin
-            counter <= 0; 
-            over_temp <= 0;
-        end
-        else if (en && !stood && !over_temp) begin
-            counter <= next_total;
-            if (next_total > 21)
-                over_temp <= 1;
-        end               
-    end
-    
-    assign total = counter; 
-    assign over = over_temp; 
+  always_ff @(posedge clk) begin
+    if (clear)
+      total <= 0;
+    else if (add)
+      total <= total + {1'b0, card};
+  end
 
 endmodule
 
@@ -200,7 +179,7 @@ module stand (
 endmodule
 
 module total_display (
-  input logic [7:0] in, 
+  input logic [4:0] in, 
   output logic [15:0] out
 ); 
 
@@ -234,19 +213,20 @@ module ssdec(
 endmodule
 
 module bcd_converter(
-  input logic [7:0] in, 
+  input logic [4:0] in, 
   output logic [7:0] out
 ); 
 
+  // with padding so that out is 8 bits
   always_comb begin 
     if (in > 29) begin
-      out = in + 18; 
+      out = {3'b0, in} + 8'd18; 
     end else if (in > 19) begin 
-      out = in + 12; 
+      out = {3'b0, in} + 8'd12; 
     end else if (in > 9) begin
-      out = in + 6; 
+      out = {3'b0, in} + 8'd6; 
     end else 
-      out = in; 
+      out = {3'b0, in}; 
   end 
   
 endmodule 
