@@ -21,11 +21,14 @@ module top (
 );
 
   // Your code goes here...
-  logic [7:0] total_player, total_dealer; 
-  logic clk, clk_dealer; 
-  logic [4:0] keyout; 
-  logic stood, over_player, over_dealer; 
-  logic [7:0] card_player, card_dealer; 
+  logic [4:0] total_player, total_dealer; 
+  logic clk_dealer; 
+  logic hit_pulse, stand_pulse, new_pulse;        // one cycle button pulses
+  logic over_player, over_dealer; 
+  logic p_add, d_add, in_result;                  // from fsm 
+  logic [3:0] card_player, card_dealer; 
+  assign over_player = total_player > 21;     
+  assign over_dealer = total_dealer > 21; 
   
   clock_psc c1 (
     .clk(hz100),
@@ -35,46 +38,55 @@ module top (
     .hzX(clk_dealer)
   ); 
   
-  keysync k1 (
+  // pb[0] = hit, pb[1] = stand, pb[19] = new game
+  edge_detect e1 (
     .clk(hz100), 
     .rst(reset), 
-    .keyin(pb[19:0]),
-    .keyout(keyout), 
-    .keyclk(clk)
+    .btn({pb[19], pb[1], pb[0]}),
+    .pulse({new_pulse, stand_pulse, hit_pulse})
+  );
+
+  game_fsm fsm1 (
+    .clk(hz100), 
+    .rst(reset), 
+    .hit(hit_pulse), 
+    .stand(stand_pulse), 
+    .new_game(new_pulse), 
+    .p_total(total_player), 
+    .d_total(total_dealer), 
+    .p_add(p_add), 
+    .d_add(d_add), 
+    .in_result(in_result)
   );
   
   card_picker picker1 (
     .clk(hz100), 
     .rst(reset), 
-    .card(card_player)
+    .card_value(card_player)
   ); 
   
   card_picker picker2 (
     .clk(clk_dealer), 
     .rst(reset), 
-    .card(card_dealer)
+    .card_value(card_dealer)
   ); 
   
-  hit h1(
-    .clk(clk), 
-    .en(keyout == 3), 
-    .rst(keyout == 19), 
-    .stood(stood), 
+  hand h1(
+    .clk(hz100), 
+    .add(p_add),
+    .clear(reset | new_pulse),
     .card(card_player), 
-    .total(total_player), 
-    .over(over_player)
+    .total(total_player)
   );
   
-  hit h2(
-    .clk(clk), 
-    .en(keyout == 3), 
-    .rst(keyout == 19), 
-    .stood(1'b0), 
+  hand h2(
+    .clk(hz100), 
+    .add(d_add),
+    .clear(reset | new_pulse),
     .card(card_dealer), 
-    .total(total_dealer), 
-    .over(over_dealer)
+    .total(total_dealer)
   );
-  
+
   total_display d1( 
     .in(total_player), 
     .out({ss7, ss6})
@@ -85,95 +97,145 @@ module top (
     .out({ss1, ss0})
   ); 
   
-  stand s1 (
-    .clk(clk), 
-    .rst(reset), 
-    .en(keyout == 0), 
-    .stood(stood)
-  );
-  
-  assign red = over_player | (stood & (total_dealer > total_player) & ~over_dealer); 
-  assign green = over_dealer | total_player == 21; 
+  // result lights
+  assign red = in_result && (over_player || (!over_dealer && total_dealer > total_player));
+  assign green = in_result && !over_player && (over_dealer || total_player > total_dealer);
+  assign right[0] = in_result && !over_player && !over_dealer && (total_player == total_dealer); 
   
 endmodule
 
 // Add more modules down here...
 
+// sends pulse on signal edge
+module edge_detect (
+  input logic clk, rst,
+  input logic [2:0] btn, 
+  output logic [2:0] pulse
+);
 
+  logic [2:0] sync, prev;                // sync -> button val, prev -> previous cycle val
+
+  always_ff @(posedge clk, posedge rst) begin
+    if (rst) begin
+      sync <= 0;
+      prev <= 0;
+    end else begin
+      sync <= btn;
+      prev <= sync;
+    end
+  end
+
+  assign pulse = sync & ~prev;            // output pulse on edge
+
+endmodule
+
+module game_fsm (
+  input logic clk, rst,
+  input logic hit, stand, new_game,
+  input logic [4:0] p_total, d_total,
+  output logic p_add, d_add, in_result
+);
+
+  typedef enum logic [1:0] {DEAL, PLAYER_TURN, DEALER_TURN, RESULT} state_t;
+  state_t state;
+
+  logic [5:0] timer;   
+  logic tick, dealt_once;
+
+  assign tick = (timer == 0);
+
+  always_ff @(posedge clk, posedge rst) begin
+    if (rst) begin
+      state <= DEAL;
+      dealt_once <= 0;
+      timer <= 0;
+    end else begin
+      timer <= timer + 1;
+
+      if (new_game) begin
+        state <= DEAL;
+        dealt_once <= 0;
+      end else begin
+        case (state)
+          DEAL: begin
+            if (tick) begin
+              dealt_once <= 1;
+              if (dealt_once) begin
+                state <= PLAYER_TURN;
+              end
+            end
+          end
+
+          PLAYER_TURN: begin
+            if (p_total > 21) begin
+              state <= RESULT;
+            end else if (stand) begin
+              state <= DEALER_TURN;
+            end
+          end
+
+          DEALER_TURN: begin
+            if (tick && d_total >= 17) begin
+              state <= RESULT;
+            end
+          end
+
+          default: ;
+        endcase
+      end
+    end
+  end
+
+  assign p_add = (state == DEAL && tick) || (state == PLAYER_TURN && hit);
+  assign d_add = (state == DEAL && tick) || (state == DEALER_TURN && tick && d_total < 17);
+  assign in_result = (state == RESULT);
+
+endmodule
 
 module card_picker (
 
   input logic clk, rst,
-  output logic [7:0] card
+  output logic [3:0] card_value
 
 ); 
 
-  logic [7:0] counter; 
+  logic [5:0] counter; 
+  logic [3:0] rank;
   
   always_ff @(posedge clk, posedge rst) begin
     if (rst == 1) begin 
       counter <= 0; 
     end 
     else
-      if (counter == 8'd52) 
+      if (counter == 6'd51) 
         counter <= 0; 
       else 
         counter <= counter + 1; 
   end               
     
-  assign card = counter; 
+  assign rank = counter[5:2] + 4'd1;
+  assign card_value = (rank > 10) ? 4'd10 : rank;            // face card value = 10
   
 endmodule
 
-module hit 
-(
-    input logic clk, en, rst, stood,
-    input logic [7:0] card,
-    output logic [7:0] total,   
-    output logic over
-
+// stores total, modified by clear and add
+module hand (
+  input  logic clk, clear, add,
+  input  logic [3:0] card,
+  output logic [4:0] total
 );
 
-    logic [7:0] counter; 
-    logic over_temp; 
-    logic [7:0] next_total;
-
-    assign next_total = counter + (card / 4) + 1;
-
-    always_ff @(posedge clk, posedge rst) begin
-        if (rst == 1) begin
-            counter <= 0; 
-            over_temp <= 0;
-        end
-        else if (en && !stood && !over_temp) begin
-            counter <= next_total;
-            if (next_total > 21)
-                over_temp <= 1;
-        end               
-    end
-    
-    assign total = counter; 
-    assign over = over_temp; 
-
-endmodule
-
-module stand (
-  input logic clk, rst,
-  input logic en,
-  output logic stood
-);
-
-    always_ff @(posedge clk, posedge rst) begin
-        if (rst)
-            stood <= 1'b0;
-        else if (en)
-            stood <= 1'b1;
-    end
+  always_ff @(posedge clk) begin
+    if (clear)
+      total <= 0;
+    else if (add)
+      total <= total + {1'b0, card};
+  end
 
 endmodule
 
 module total_display (
-  input logic [7:0] in, 
+  input logic [4:0] in, 
   output logic [15:0] out
 ); 
 
@@ -207,64 +269,23 @@ module ssdec(
 endmodule
 
 module bcd_converter(
-  input logic [7:0] in, 
+  input logic [4:0] in, 
   output logic [7:0] out
 ); 
 
+  // with padding so that out is 8 bits
   always_comb begin 
     if (in > 29) begin
-      out = in + 18; 
-    end if (in > 19) begin 
-      out = in + 12; 
+      out = {3'b0, in} + 8'd18; 
+    end else if (in > 19) begin 
+      out = {3'b0, in} + 8'd12; 
     end else if (in > 9) begin
-      out = in + 6; 
+      out = {3'b0, in} + 8'd6; 
     end else 
-      out = in; 
+      out = {3'b0, in}; 
   end 
   
 endmodule 
-
-
-module keysync (
-
-  input logic clk, rst,
-  input logic [19:0] keyin,
-  output logic [4:0] keyout, 
-  output logic keyclk
-
-); 
-
-  logic [1:0] delay; 
-
-  assign keyout[0] = keyin[1] | keyin[3] | keyin[5] | keyin[7] | keyin[9] | keyin[11] |
-              keyin[13]| keyin[15]| keyin[17]| keyin[19]; 
-
-  assign keyout[1] = keyin[2] | keyin[3] | keyin[6] | keyin[7] | keyin[10] | keyin[11] | 
-              keyin[14]| keyin[15]| keyin[18]| keyin[19];
-
-  assign keyout[2] = keyin[4] | keyin[5] | keyin[6] | keyin[7] | keyin[12] | keyin[13] |
-              keyin[14]| keyin[15]; 
-
-  assign keyout[3] = keyin[8] | keyin[9] | keyin[10]| keyin[11]| keyin[12] | keyin[13] |
-              keyin[14]| keyin[15];
-
-  assign keyout[4] = keyin[16]| keyin[17]| keyin[18]| keyin[19]; 
-
-
-  always_ff @ (posedge clk, posedge rst) begin
-    if (rst == 1) begin
-      delay <= 0; 
-    end
-
-    else begin
-      delay <= (delay << 1) | {1'b0, |keyin}; 
-    end
-
-  end 
-
-  assign keyclk = delay[1];
-
-endmodule
 
 module clock_psc (
 
