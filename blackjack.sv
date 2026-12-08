@@ -234,21 +234,6 @@ module hand (
 
 endmodule
 
-module stand (
-  input logic clk, rst,
-  input logic en,
-  output logic stood
-);
-
-    always_ff @(posedge clk, posedge rst) begin
-        if (rst)
-            stood <= 1'b0;
-        else if (en)
-            stood <= 1'b1;
-    end
-
-endmodule
-
 module total_display (
   input logic [4:0] in, 
   output logic [15:0] out
@@ -301,48 +286,6 @@ module bcd_converter(
   end 
   
 endmodule 
-
-
-module keysync (
-
-  input logic clk, rst,
-  input logic [19:0] keyin,
-  output logic [4:0] keyout, 
-  output logic keyclk
-
-); 
-
-  logic [1:0] delay; 
-
-  assign keyout[0] = keyin[1] | keyin[3] | keyin[5] | keyin[7] | keyin[9] | keyin[11] |
-              keyin[13]| keyin[15]| keyin[17]| keyin[19]; 
-
-  assign keyout[1] = keyin[2] | keyin[3] | keyin[6] | keyin[7] | keyin[10] | keyin[11] | 
-              keyin[14]| keyin[15]| keyin[18]| keyin[19];
-
-  assign keyout[2] = keyin[4] | keyin[5] | keyin[6] | keyin[7] | keyin[12] | keyin[13] |
-              keyin[14]| keyin[15]; 
-
-  assign keyout[3] = keyin[8] | keyin[9] | keyin[10]| keyin[11]| keyin[12] | keyin[13] |
-              keyin[14]| keyin[15];
-
-  assign keyout[4] = keyin[16]| keyin[17]| keyin[18]| keyin[19]; 
-
-
-  always_ff @ (posedge clk, posedge rst) begin
-    if (rst == 1) begin
-      delay <= 0; 
-    end
-
-    else begin
-      delay <= (delay << 1) | {1'b0, |keyin}; 
-    end
-
-  end 
-
-  assign keyclk = delay[1];
-
-endmodule
 
 module clock_psc (
 
