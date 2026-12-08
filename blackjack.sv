@@ -22,8 +22,8 @@ module top (
 
   // Your code goes here...
   logic [7:0] total_player, total_dealer; 
-  logic clk, clk_dealer; 
-  logic [4:0] keyout; 
+  logic clk_dealer; 
+  logic hit_pulse, stand_pulse, new_pulse;        // one cycle button pulses
   logic stood, over_player, over_dealer; 
   logic [7:0] card_player, card_dealer; 
   
@@ -35,12 +35,12 @@ module top (
     .hzX(clk_dealer)
   ); 
   
-  keysync k1 (
+  // pb[0] = hit, pb[1] = stand, pb[19] = new game
+  edge_detect e1 (
     .clk(hz100), 
     .rst(reset), 
-    .keyin(pb[19:0]),
-    .keyout(keyout), 
-    .keyclk(clk)
+    .btn({pb[19], pb[1], pb[0]}),
+    .pulse({new_pulse, stand_pulse, hit_pulse})
   );
   
   card_picker picker1 (
@@ -56,9 +56,9 @@ module top (
   ); 
   
   hit h1(
-    .clk(clk), 
-    .en(keyout == 3), 
-    .rst(keyout == 19), 
+    .clk(hz100), 
+    .en(hit_pulse), 
+    .rst(reset | new_pulse), 
     .stood(stood), 
     .card(card_player), 
     .total(total_player), 
@@ -66,9 +66,9 @@ module top (
   );
   
   hit h2(
-    .clk(clk), 
-    .en(keyout == 3), 
-    .rst(keyout == 19), 
+    .clk(hz100), 
+    .en(hit_pulse),          
+    .rst(reset | new_pulse),  
     .stood(1'b0), 
     .card(card_dealer), 
     .total(total_dealer), 
@@ -86,9 +86,9 @@ module top (
   ); 
   
   stand s1 (
-    .clk(clk), 
-    .rst(reset | (keyout == 19)),           // clear stood so hitting works next round
-    .en(keyout == 0), 
+    .clk(hz100), 
+    .rst(reset | new_pulse),     // clear stood so hitting works next round
+    .en(stand_pulse),  
     .stood(stood)
   );
   
@@ -99,6 +99,28 @@ endmodule
 
 // Add more modules down here...
 
+// sends pulse on signal edge
+module edge_detect (
+  input logic clk, rst,
+  input logic [2:0] btn, 
+  output logic [2:0] pulse
+);
+
+  logic [2:0] sync, prev;                // sync -> button val, prev -> previous cycle val
+
+  always_ff @(posedge clk, posedge rst) begin
+    if (rst) begin
+      sync <= 0;
+      prev <= 0;
+    end else begin
+      sync <= btn;
+      prev <= sync;
+    end
+  end
+
+  assign pulse = sync & ~prev;            // output pulse on edge
+
+endmodule
 
 
 module card_picker (
@@ -143,7 +165,7 @@ module hit
     assign rank = (card / 4) + 1;
     assign value = (rank > 10) ? 8'd10 : rank;            // face card value = 10
 
-    assign next_total = counter + (card / 4) + 1;
+    assign next_total = counter + value;
 
     always_ff @(posedge clk, posedge rst) begin
         if (rst == 1) begin
